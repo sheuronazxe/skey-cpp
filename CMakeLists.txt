@@ -54,11 +54,14 @@ if(NOT EXISTS "${DEPS_DIR}/minimp3.h")
 endif()
 
 add_executable(skey ${CMAKE_CURRENT_SOURCE_DIR}/src/skey.cpp)
-target_sources(skey PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/model_data.hpp)
 target_include_directories(skey PRIVATE ${ONNXRUNTIME_INCLUDE_DIR} ${DEPS_DIR})
 target_link_libraries(skey PRIVATE ${ONNXRUNTIME_LIBRARY})
 
-set_target_properties(skey PROPERTIES BUILD_RPATH "$ORIGIN")
+# RPATH: buscar libs en lib/ relativo al ejecutable
+set_target_properties(skey PROPERTIES
+    BUILD_RPATH "$ORIGIN/lib"
+    INSTALL_RPATH "$ORIGIN/lib"
+)
 
 if(WIN32)
     target_link_libraries(skey PRIVATE ws2_32)
@@ -66,20 +69,32 @@ elseif(LINUX)
     target_link_libraries(skey PRIVATE pthread)
 endif()
 
+# Copiar librerías (a lib/ en Linux/Mac, al root en Windows)
+if(NOT WIN32)
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
+endif()
+
 if(WIN32)
     file(GLOB ONNXRUNTIME_DLLS "${ONNXRUNTIME_ROOT}/lib/*.dll")
     if(ONNXRUNTIME_DLLS)
-        add_custom_command(TARGET skey POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ONNXRUNTIME_DLLS} $<TARGET_FILE_DIR:skey>)
+        add_custom_command(TARGET skey POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ONNXRUNTIME_DLLS} "$<TARGET_FILE_DIR:skey>")
     endif()
 elseif(LINUX)
-    add_custom_command(TARGET skey POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${ONNXRUNTIME_ROOT}/lib/libonnxruntime.so.1" $<TARGET_FILE_DIR:skey>)
-    add_custom_command(TARGET skey POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${ONNXRUNTIME_ROOT}/lib/libonnxruntime.so.1.19.2" $<TARGET_FILE_DIR:skey>)
-    add_custom_command(TARGET skey POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${ONNXRUNTIME_ROOT}/lib/libonnxruntime_providers_shared.so" $<TARGET_FILE_DIR:skey>)
+    add_custom_command(TARGET skey POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${ONNXRUNTIME_ROOT}/lib/libonnxruntime.so.1" "${CMAKE_BINARY_DIR}/lib/")
+    add_custom_command(TARGET skey POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${ONNXRUNTIME_ROOT}/lib/libonnxruntime.so.1.19.2" "${CMAKE_BINARY_DIR}/lib/")
+    add_custom_command(TARGET skey POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${ONNXRUNTIME_ROOT}/lib/libonnxruntime_providers_shared.so" "${CMAKE_BINARY_DIR}/lib/")
 elseif(APPLE)
     file(GLOB ONNXRUNTIME_DYLIBS "${ONNXRUNTIME_ROOT}/lib/*.dylib")
     if(ONNXRUNTIME_DYLIBS)
-        add_custom_command(TARGET skey POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ONNXRUNTIME_DYLIBS} $<TARGET_FILE_DIR:skey>)
+        add_custom_command(TARGET skey POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ONNXRUNTIME_DYLIBS} "${CMAKE_BINARY_DIR}/lib/")
     endif()
 endif()
 
+# Copiar modelo a model/
+add_custom_command(TARGET skey POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/model"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/model/skey.onnx" "${CMAKE_BINARY_DIR}/model/skey.onnx"
+)
+
 message(STATUS "ONNX Runtime: ${ONNXRUNTIME_INCLUDE_DIR}")
+message(STATUS "Output layout: build/skey + build/lib/ + build/model/")
